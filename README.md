@@ -151,7 +151,7 @@ During development, Vite forwards (proxies) `/api` requests to `localhost:5000`,
 cd server && npm test
 ```
 
-**36 automated API tests** run against a fresh in-memory MongoDB, so you don't need a database for them. They cover:
+**44 automated API tests** run against a fresh in-memory MongoDB, so you don't need a database for them. They cover:
 
 - **Auth:** registration (password hashed, email lowercased, hash never returned), duplicate email `409`, field-level validation errors, login success, identical `401` message for a wrong password and for an unknown email, missing or tampered token.
 - **CRUD:** create (checks the record really is in MongoDB), default status, required-field / enum / URL validation, the server ignoring a `user` field in the body, get, partial update (fields that weren't sent stay the same), clearing a date, rejecting an empty update, delete.
@@ -224,11 +224,18 @@ cd server && npm test
 |---|---|
 | ![Export CSV button](docs/code0/task2-4-button.png) | ![CSV in Excel](docs/code0/task2-5-csv-excel.png) |
 
-### 3. _<Activity title>_
-- **Task:**
-- **How Code0 helped:**
+### 3. Finding and filling gaps in the test suite
+- **Task:** I asked Code0 to compare `server/tests` against `server/src`, list the behaviour that no test covers, and add tests for the 3 most important gaps.
+- **How Code0 helped:** It went through every route, controller, middleware and schema, and listed about 15 untested behaviours, grouped into auth/security, validation/queries and infrastructure. It handed the test writing to a separate "Test Writer" agent, reviewed the draft, and added 8 tests:
+  - **Token edge cases:** a real token signed with the wrong secret, an expired token, a `Basic` instead of `Bearer` header, and a token whose user has been deleted.
+  - **Stats isolation:** another user's applications and follow-ups never appear in your counts.
+  - **PATCH safety:** a `user` field can't move an application to another account, and an invalid `status` or `jobUrl` returns `400` without changing the database.
 - **What I verified independently:**
-- **Outcome:**
+  - **The gap list is accurate.** Every file and line it cited was correct. It didn't claim a test was missing when one actually existed. Its most useful point: the existing "tampered token" test sends `abc.def.ghi`, which isn't a real token at all, so a correctly signed token with the wrong secret, or an expired one, had never been tested.
+  - **Checking that the tests pass for the right reason.** Both a bad signature and an expiry return the same message, `Invalid or expired token`. So the expired-token test would also pass if it had been signed with the wrong secret. I checked that it signs with `test-secret`, the secret the test app actually uses ([tests/setup.js](server/tests/setup.js)). It does, so the test really exercises expiry. It hard-codes that secret instead of importing it, which is a small weakness.
+  - **The "bug" it reported needs context.** Code0 said a deleted user's token still works on `/api/applications`, because `requireAuth` only verifies the signature and only `/me` checks that the user still exists. That's true of the code. But the app has no way to delete an account, so it can't happen today. It's a real weakness to fix if account deletion is ever added, not a current bug. I left the code unchanged.
+  - **I ran `npm test` myself:** 44/44 pass (36 before plus 8 new).
+- **Outcome:** 8 meaningful security and isolation tests, plus a written list of the remaining gaps (password rules, location search, sort orders, error-handler paths, health check, body limit) for later. The useful habit here was checking *why* a test passes, not just *that* it passes.
 
 ### 4. _<Activity title>_
 - **Task:**

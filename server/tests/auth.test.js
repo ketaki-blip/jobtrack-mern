@@ -1,6 +1,7 @@
 import { describe, it, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
+import jwt from 'jsonwebtoken';
 import { startTestDB, stopTestDB, clearDB, registerUser } from './setup.js';
 import { User } from '../src/models/User.js';
 
@@ -88,6 +89,37 @@ describe('GET /api/auth/me', () => {
     const res = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
     assert.equal(res.status, 200);
     assert.equal(res.body.user._id, user._id);
+  });
+
+  it('rejects a well-formed token signed with a different secret', async () => {
+    const { user } = await registerUser(app);
+    const forged = jwt.sign({ sub: user._id }, 'wrong-secret');
+    const res = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${forged}`);
+    assert.equal(res.status, 401);
+    assert.equal(res.body.error.message, 'Invalid or expired token');
+  });
+
+  it('rejects an expired token', async () => {
+    const { user } = await registerUser(app);
+    const expired = jwt.sign({ sub: user._id, exp: Math.floor(Date.now() / 1000) - 10 }, 'test-secret');
+    const res = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${expired}`);
+    assert.equal(res.status, 401);
+    assert.equal(res.body.error.message, 'Invalid or expired token');
+  });
+
+  it('rejects a valid token sent with a non-Bearer scheme', async () => {
+    const { token } = await registerUser(app);
+    const res = await request(app).get('/api/auth/me').set('Authorization', `Basic ${token}`);
+    assert.equal(res.status, 401);
+    assert.equal(res.body.error.message, 'Authentication required');
+  });
+
+  it('rejects a valid token for a user that has since been deleted', async () => {
+    const { token, user } = await registerUser(app);
+    await User.deleteOne({ _id: user._id });
+    const res = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
+    assert.equal(res.status, 401);
+    assert.equal(res.body.error.message, 'User no longer exists');
   });
 });
 

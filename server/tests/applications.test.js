@@ -193,6 +193,56 @@ describe('get, update, delete', () => {
     assert.equal(res.status, 204);
     assert.equal(await Application.findById(id), null);
   });
+
+  it('ignores a "user" field on update (cannot transfer ownership)', async () => {
+    const owner = String((await Application.findById(id)).user);
+    const other = await registerUser(app);
+
+    const res = await request(app)
+      .patch(`/api/applications/${id}`)
+      .set(auth())
+      .send({ status: 'offer', user: other.user._id });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 'offer');
+    assert.equal(String(res.body.user), owner);
+
+    const inDb = await Application.findById(id);
+    assert.equal(String(inDb.user), owner);
+
+    const asOther = await request(app)
+      .get(`/api/applications/${id}`)
+      .set({ Authorization: `Bearer ${other.token}` });
+    assert.equal(asOther.status, 404);
+  });
+
+  it('rejects an update whose only field is "user" (stripped, so nothing to update)', async () => {
+    const other = await registerUser(app);
+    const res = await request(app)
+      .patch(`/api/applications/${id}`)
+      .set(auth())
+      .send({ user: other.user._id });
+    assert.equal(res.status, 400);
+    assert.deepEqual(res.body.error.details, [
+      { field: null, message: 'Provide at least one field to update' },
+    ]);
+  });
+
+  it('validates fields on update and leaves the document unchanged', async () => {
+    const before = (await Application.findById(id)).toObject();
+
+    const badStatus = await request(app).patch(`/api/applications/${id}`).set(auth()).send({ status: 'ghosted' });
+    assert.equal(badStatus.status, 400);
+    assert.ok(badStatus.body.error.details.some((d) => d.field === 'status'));
+
+    const badUrl = await request(app).patch(`/api/applications/${id}`).set(auth()).send({ jobUrl: 'not a url' });
+    assert.equal(badUrl.status, 400);
+    assert.ok(badUrl.body.error.details.some((d) => d.field === 'jobUrl'));
+
+    const after = (await Application.findById(id)).toObject();
+    assert.equal(after.status, before.status);
+    assert.equal(after.jobUrl, before.jobUrl);
+    assert.equal(String(after.updatedAt), String(before.updatedAt));
+  });
 });
 
 describe('GET /api/applications/stats', () => {
@@ -223,6 +273,23 @@ describe('GET /api/applications/stats', () => {
     await request(app).post('/api/applications').set(auth()).send(sample({ followUpDate: nextMonth }));
     const res = await request(app).get('/api/applications/stats').set(auth());
     assert.equal(res.body.upcomingFollowUps.length, 0);
+  });
+
+  it('only counts the logged-in user\'s applications and follow-ups', async () => {
+    const tomorrow = new Date(Date.now() + 86400000).toISOString();
+    const other = await registerUser(app);
+    const h = { Authorization: `Bearer ${other.token}` };
+    await request(app).post('/api/applications').set(h).send(sample({ company: 'Other Co A', status: 'interview', followUpDate: tomorrow }));
+    await request(app).post('/api/applications').set(h).send(sample({ company: 'Other Co B', status: 'wishlist' }));
+    await request(app).post('/api/applications').set(h).send(sample({ company: 'Other Co C', status: 'offer' }));
+
+    await request(app).post('/api/applications').set(auth()).send(sample({ company: 'Mine', status: 'applied', followUpDate: tomorrow }));
+
+    const res = await request(app).get('/api/applications/stats').set(auth());
+    assert.equal(res.status, 200);
+    assert.equal(res.body.total, 1);
+    assert.deepEqual(res.body.counts, { wishlist: 0, applied: 1, interview: 0, offer: 0, rejected: 0 });
+    assert.deepEqual(res.body.upcomingFollowUps.map((a) => a.company), ['Mine']);
   });
 });
 
