@@ -237,6 +237,12 @@ cd server && npm test
   - **I ran `npm test` myself:** 44/44 pass (36 before plus 8 new).
 - **Outcome:** 8 meaningful security and isolation tests, plus a written list of the remaining gaps (password rules, location search, sort orders, error-handler paths, health check, body limit) for later. The useful habit here was checking *why* a test passes, not just *that* it passes.
 
+| Prompt and exploration | Gaps Code0 found |
+|---|---|
+| ![Code0 task 3 prompt](docs/code0/task3-1-prompt.png) | ![Untested behaviour list](docs/code0/task3-2-gaps.png) |
+| **The 3 gaps it chose** | **Remaining gaps and the reported bug** |
+| ![Top 3 gaps](docs/code0/task3-3-top3.png) | ![Remaining gaps and bug](docs/code0/task3-4-remaining-and-bug.png) |
+
 ### 4. _<Activity title>_
 - **Task:**
 - **How Code0 helped:**
