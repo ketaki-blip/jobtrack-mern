@@ -14,6 +14,7 @@ When you apply to many companies at once, it gets hard to keep track. Applicatio
 | **Applications CRUD** | Add, view, edit and delete applications. Each one stores company, role, status, location, job URL, salary, applied date, follow-up date and notes. |
 | **Quick status update** | Change an application's status straight from the list, without opening the edit form. |
 | **Search, filter, sort, paginate** | Search company, role or location; filter by status; sort by newest, oldest, company or follow-up date. All of it happens on the server, and the filters are kept in the URL so they survive a page refresh and can be shared as a link. |
+| **CSV export** | Download all your applications as a spreadsheet-ready `applications.csv` with one click. Values are escaped, and spreadsheet formulas are neutralised. |
 | **Dashboard** | Totals, applications in progress, offers, response rate, a count for each status, and follow-ups due in the next 7 days. |
 | **Data isolation** | Every query is limited to the logged-in user. Another user's records return `404`, so their IDs can't be guessed or checked. |
 | **Validation** | Forms check input as you type (client side), and the API checks everything again with zod (server side). Errors are shown under the field they belong to. |
@@ -180,10 +181,14 @@ cd server && npm test
 - **There are no automated frontend unit tests.** The UI was checked with the browser walkthrough described above.
 - **Dates have no time of day.** All dates are stored as UTC midnight.
 - **Deleting needs a confirmation but can't be undone.**
+- **Search box and browser history (found in Code0 task 4, not yet fixed).** After a search, the browser's Back button puts the old search back. A leading or trailing space in the search sends you back to page 1 when you change page. Both have the same cause: the search input isn't kept in step with the URL.
+- **Other Applications-page edge cases (task 4):** a hand-edited URL with an invalid `page` or `sort` shows only an error, and `?page=99` shows the "no applications yet" message.
+- **Deleted accounts:** `requireAuth` checks only the token's signature, not whether the user still exists. The app has no account deletion, so this can't happen today, but it would need fixing if that feature were added.
+- **CSV export always exports everything**, ignoring the current filters.
 
 ## AI development experience: Code0
 
-> ✏️ **TODO (fill in yourself):** describe the work you actually did with the Code0 extension. Each entry needs: what you asked Code0, how it helped, what you checked yourself, and the final outcome.
+I used the [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) for four activities: understanding code, building a feature, testing and code review. For each one I checked Code0's output against the source code and test results myself before accepting it.
 
 ### 1. Understanding the request flow
 - **Task:** I asked CodeZero (OpenRouter, free model) to explain what happens when the frontend sends `PATCH /api/applications/:id`, going file by file through `server/src` in the order the request passes through them.
@@ -269,4 +274,7 @@ cd server && npm test
 | ![Simplifications](docs/code0/task4-5-simplifications.png) | |
 
 ### Overall experience
-_<What worked well, where Code0's suggestions needed correcting, and how it changed your workflow.>_
+- **What worked well:** Code0 reads the codebase on its own and cites exact files and line numbers, which made its answers easy to check. Its plan mode was the most valuable feature: seeing a plan before any code is written meant I could catch a design mistake (the `/export` route order) when it cost nothing to fix. It was also honest about its limits. It said when it hadn't tested something in the browser, and it listed the gaps it left open.
+- **Where it needed correcting:** the task 1 explanation had a few small inaccuracies, the task 2 plan had a real routing bug, and in task 4 I'd rate one bug lower than it did. It also sometimes goes beyond what it was asked: it built the frontend and tests in task 2 without being asked, and in task 3 it offered to "fix" a bug that can't happen in the app today. Its output always needed checking.
+- **Tooling:** partway through, the OpenRouter free tier hit its daily limit. I switched Code0's AI provider to Claude through the Claude Code CLI, and the conversation carried over.
+- **How it changed my workflow:** I started treating Code0 like a fast colleague whose work I review. Ask for a plan, check it against the code, then let it build. Run the tests myself, and ask *why* a test passes, not just whether it does.
