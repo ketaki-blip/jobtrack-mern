@@ -6,6 +6,7 @@ import {
   updateApplication,
   deleteApplication,
   getStats,
+  exportApplications,
 } from '../controllers/applicationController.js';
 import { validate } from '../middleware/validate.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -20,8 +21,9 @@ const router = Router();
 
 router.use(requireAuth);
 
-// /stats must come before /:id, otherwise "stats" is treated as an id
+// /stats and /export must come before /:id, otherwise they are treated as ids
 router.get('/stats', asyncHandler(getStats));
+router.get('/export', asyncHandler(exportApplications));
 router.get('/', validate(listQuerySchema, 'query'), asyncHandler(listApplications));
 router.post('/', validate(createApplicationSchema), asyncHandler(createApplication));
 router.get('/:id', asyncHandler(getApplication));

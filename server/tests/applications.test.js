@@ -225,3 +225,54 @@ describe('GET /api/applications/stats', () => {
     assert.equal(res.body.upcomingFollowUps.length, 0);
   });
 });
+
+describe('GET /api/applications/export', () => {
+  const HEADER = '"Company","Role","Status","Location","Job URL","Salary","Applied Date","Follow-up Date","Notes"';
+  const rows = (text) => text.split('\r\n').filter(Boolean);
+
+  it('requires authentication', async () => {
+    const res = await request(app).get('/api/applications/export');
+    assert.equal(res.status, 401);
+  });
+
+  it('returns a CSV attachment and is not treated as an :id', async () => {
+    const res = await request(app).get('/api/applications/export').set(auth());
+    assert.equal(res.status, 200); // not 400 "Invalid application id"
+    assert.match(res.headers['content-type'], /^text\/csv/);
+    assert.equal(res.headers['content-disposition'], 'attachment; filename="applications.csv"');
+    assert.deepEqual(rows(res.text), [HEADER]);
+  });
+
+  it('only includes the logged-in user\'s applications, with salary, notes and YYYY-MM-DD dates', async () => {
+    const other = await registerUser(app);
+    await request(app)
+      .post('/api/applications')
+      .set({ Authorization: `Bearer ${other.token}` })
+      .send(sample({ company: 'Secret Co' }));
+    await request(app)
+      .post('/api/applications')
+      .set(auth())
+      .send(sample({ salary: '12 LPA', notes: 'Call back', appliedDate: '2026-03-05', followUpDate: '2026-03-12' }));
+
+    const res = await request(app).get('/api/applications/export').set(auth());
+    const lines = rows(res.text);
+    assert.equal(lines.length, 2);
+    assert.ok(!res.text.includes('Secret Co'));
+    assert.equal(
+      lines[1],
+      '"Acme Corp","Frontend Developer","applied","Pune","","12 LPA","2026-03-05","2026-03-12","Call back"'
+    );
+  });
+
+  it('escapes commas, quotes and newlines, and neutralises formulas', async () => {
+    await request(app)
+      .post('/api/applications')
+      .set(auth())
+      .send(sample({ company: 'Acme, "The Best" Inc', role: '=HYPERLINK("x")', notes: 'line1\nline2' }));
+
+    const res = await request(app).get('/api/applications/export').set(auth());
+    assert.ok(res.text.includes('"Acme, ""The Best"" Inc"'));
+    assert.ok(res.text.includes('"\'=HYPERLINK(""x"")"'));
+    assert.ok(res.text.includes('"line1\nline2"'));
+  });
+});

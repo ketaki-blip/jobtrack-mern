@@ -98,3 +98,38 @@ export async function getStats(req, res) {
 
   res.json({ total, counts, upcomingFollowUps });
 }
+
+const CSV_COLUMNS = [
+  ['Company', 'company'],
+  ['Role', 'role'],
+  ['Status', 'status'],
+  ['Location', 'location'],
+  ['Job URL', 'jobUrl'],
+  ['Salary', 'salary'],
+  ['Applied Date', 'appliedDate'],
+  ['Follow-up Date', 'followUpDate'],
+  ['Notes', 'notes'],
+];
+
+// Dates are stored as UTC midnight, so take the UTC calendar date
+const formatDate = (d) => (d instanceof Date && !isNaN(d) ? d.toISOString().slice(0, 10) : '');
+
+/** Quote every field, double internal quotes, and neutralise spreadsheet formulas. */
+function csvField(value) {
+  let s = value instanceof Date ? formatDate(value) : value == null ? '' : String(value);
+  if (/^[=+\-@]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
+export async function exportApplications(req, res) {
+  const apps = await Application.find({ user: req.userId }).sort({ createdAt: -1 }).lean();
+
+  const lines = [CSV_COLUMNS.map(([header]) => csvField(header)).join(',')];
+  for (const app of apps) {
+    lines.push(CSV_COLUMNS.map(([, key]) => csvField(app[key])).join(','));
+  }
+
+  res.set('Content-Type', 'text/csv; charset=utf-8');
+  res.set('Content-Disposition', 'attachment; filename="applications.csv"');
+  res.send(lines.join('\r\n') + '\r\n');
+}

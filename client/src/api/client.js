@@ -65,6 +65,31 @@ async function request(path, { method = 'GET', body, params } = {}) {
   return data;
 }
 
+/** Downloads the CSV export as a Blob (request() only handles JSON). */
+async function exportApplications() {
+  const headers = {};
+  const token = tokenStore.get();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let res;
+  try {
+    res = await fetch(`${BASE_URL}/api/applications/export`, { headers });
+  } catch {
+    throw new ApiError(0, 'Cannot reach the server. Check your connection and try again.');
+  }
+
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    if (res.status === 401 && token) onUnauthorized();
+    throw new ApiError(
+      res.status,
+      data?.error?.message || `Request failed (${res.status})`,
+      data?.error?.details
+    );
+  }
+  return res.blob();
+}
+
 export const api = {
   register: (body) => request('/auth/register', { method: 'POST', body }),
   login: (body) => request('/auth/login', { method: 'POST', body }),
@@ -76,4 +101,5 @@ export const api = {
   updateApplication: (id, body) => request(`/applications/${id}`, { method: 'PATCH', body }),
   deleteApplication: (id) => request(`/applications/${id}`, { method: 'DELETE' }),
   getStats: () => request('/applications/stats'),
+  exportApplications,
 };

@@ -96,6 +96,7 @@ All `/api/applications` routes need an `Authorization: Bearer <token>` header.
 | PATCH | `/api/applications/:id` | Partial update |
 | DELETE | `/api/applications/:id` | Delete → `204` |
 | GET | `/api/applications/stats` | Count per status + follow-ups due this week |
+| GET | `/api/applications/export` | Download all your applications as `applications.csv` |
 
 Status codes used: `400` validation or bad ID, `401` not logged in, `404` not found or not yours, `409` duplicate email, `429` rate-limited, `500` unexpected error (logged on the server; the client gets a generic message).
 
@@ -150,13 +151,14 @@ During development, Vite forwards (proxies) `/api` requests to `localhost:5000`,
 cd server && npm test
 ```
 
-**32 automated API tests** run against a fresh in-memory MongoDB, so you don't need a database for them. They cover:
+**36 automated API tests** run against a fresh in-memory MongoDB, so you don't need a database for them. They cover:
 
 - **Auth:** registration (password hashed, email lowercased, hash never returned), duplicate email `409`, field-level validation errors, login success, identical `401` message for a wrong password and for an unknown email, missing or tampered token.
 - **CRUD:** create (checks the record really is in MongoDB), default status, required-field / enum / URL validation, the server ignoring a `user` field in the body, get, partial update (fields that weren't sent stay the same), clearing a date, rejecting an empty update, delete.
 - **Authorization:** another user gets `404` on read, update and delete, and the record stays unchanged.
 - **Querying:** filter by status, case-insensitive search, regex characters in a search treated as plain text, sort + pagination, rejection of bad query parameters.
 - **Stats:** counts include statuses with zero, follow-ups due *today* are included, and closed or far-off follow-ups are excluded.
+- **CSV export:** requires login, isn't mistaken for an `/:id`, contains only your own applications, and escapes commas, quotes, newlines and spreadsheet formulas.
 - **Errors:** unknown route `404`, malformed JSON `400`.
 
 **Frontend checks:** the frontend passes `npm run lint` (oxlint) and `npm run build`. I also tested the main user flows in a real browser (Playwright driving Edge against the running app): redirect to login when not logged in, register validation, wrong password, login, dashboard, list, search + filter, add-form validation, create, quick status change (still there after a reload), edit, delete, bad ID, 404 page, mobile layout, logout. No unexpected console errors. The screenshots above come from that run.
@@ -200,13 +202,35 @@ cd server && npm test
 |---|---|
 | ![Code0 task 1](docs/code0/task1-1.png) | ![Code0 task 1 summary](docs/code0/task1-4.png) |
 
-### 2. _<Activity title>_
+### 2. Planning and building a CSV export feature
+- **Task:** I asked Code0 to add an "Export CSV" feature: a `GET /api/applications/export` endpoint and a button on the Applications page. Code0 has a planning mode, so I had it write a plan first and approved it before any code was written.
+- **How Code0 helped:** It explored the codebase and wrote a plan covering the controller, the route, the frontend button and the API client, with risks and verification steps ([plan](docs/code0/task2-1-plan.png)). After I corrected the plan, it built the feature:
+  - a controller that only exports the logged-in user's applications, with dates as `YYYY-MM-DD`;
+  - a route registered before `/:id`;
+  - an `exportApplications` function in `client.js` that downloads the file as a blob;
+  - an "Export CSV" button with an "Exporting…" state;
+  - 4 new tests.
+
+  It also added escaping for commas, quotes and newlines, and a guard against spreadsheet formula injection, which I hadn't asked for.
+- **What I verified independently:**
+  - **The plan had a routing bug.** It said to add the route "before the `deleteApplication` route" ([screenshot](docs/code0/task2-2-plan-route-bug.png)). But `router.get('/:id')` comes earlier, so `/export` would be treated as an application id and return `400`. This is the same reason `/stats` is registered first. I told Code0 to put `/export` before `/:id`, and it added a test proving `/export` is not read as an id.
+  - **I read the diff.** The new client function reuses the existing token store, `ApiError` and 401 logout handler, so it behaves like the other requests.
+  - **Gaps I found myself:** the formula guard covers `= + - @` but not a leading tab or carriage return, which OWASP also recommends handling. Code0 also built the frontend and tests even though they weren't in its task list, because "they were in the approved plan". That was reasonable, but it went beyond what it had been asked to do.
+  - **I ran everything myself:** `npm test` (36/36 pass, 32 old plus 4 new), client `npm run lint` and `npm run build`.
+  - **I checked it in the running app.** Code0 admitted it hadn't clicked the button. I logged in as the demo user, exported, and opened the file in Excel: 7 rows with the right columns. The `########` cells are just dates too wide for their columns. Without a token the endpoint returns `401`.
+- **Outcome:** A working, tested CSV export. Partway through, the OpenRouter free tier ran out, so I switched Code0's provider to Claude (via the Claude Code CLI) to finish. The main lesson: the plan looked convincing but had a real routing bug. Reviewing a plan before approving it is worth the time.
+
+| Export CSV button | Exported file in Excel |
+|---|---|
+| ![Export CSV button](docs/code0/task2-4-button.png) | ![CSV in Excel](docs/code0/task2-5-csv-excel.png) |
+
+### 3. _<Activity title>_
 - **Task:**
 - **How Code0 helped:**
 - **What I verified independently:**
 - **Outcome:**
 
-### 3. _<Activity title>_
+### 4. _<Activity title>_
 - **Task:**
 - **How Code0 helped:**
 - **What I verified independently:**

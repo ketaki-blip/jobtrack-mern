@@ -97,13 +97,38 @@ export default function ApplicationsPage() {
     }
   };
 
+  const [exporting, setExporting] = useState(false);
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const blob = await api.exportApplications();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'applications.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const hasFilters = status || search;
 
   return (
     <>
       <div className="page-head">
         <h1>Applications</h1>
-        <Link to="/applications/new" className="btn btn-primary">+ Add application</Link>
+        <div className="row-actions">
+          <button type="button" className="btn btn-ghost" onClick={handleExport} disabled={exporting}>
+            {exporting ? 'Exporting…' : 'Export CSV'}
+          </button>
+          <Link to="/applications/new" className="btn btn-primary">+ Add application</Link>
+        </div>
       </div>
 
       <div className="card filters">
