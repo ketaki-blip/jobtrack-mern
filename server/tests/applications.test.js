@@ -1,0 +1,227 @@
+import { describe, it, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import request from 'supertest';
+import { startTestDB, stopTestDB, clearDB, registerUser } from './setup.js';
+import { Application } from '../src/models/Application.js';
+
+let app;
+let token;
+const auth = () => ({ Authorization: `Bearer ${token}` });
+
+const sample = (overrides = {}) => ({
+  company: 'Acme Corp',
+  role: 'Frontend Developer',
+  status: 'applied',
+  location: 'Pune',
+  ...overrides,
+});
+
+before(async () => { app = await startTestDB(); });
+after(stopTestDB);
+beforeEach(async () => {
+  await clearDB();
+  ({ token } = await registerUser(app));
+});
+
+describe('create', () => {
+  it('creates an application and stores it in MongoDB', async () => {
+    const res = await request(app).post('/api/applications').set(auth()).send(sample());
+    assert.equal(res.status, 201);
+    assert.equal(res.body.company, 'Acme Corp');
+
+    const inDb = await Application.findById(res.body._id);
+    assert.ok(inDb);
+    assert.equal(inDb.role, 'Frontend Developer');
+  });
+
+  it('defaults status to "applied"', async () => {
+    const res = await request(app)
+      .post('/api/applications')
+      .set(auth())
+      .send({ company: 'X', role: 'Y' });
+    assert.equal(res.body.status, 'applied');
+  });
+
+  it('rejects missing required fields, bad status and bad URL', async () => {
+    const res = await request(app)
+      .post('/api/applications')
+      .set(auth())
+      .send({ status: 'ghosted', jobUrl: 'not a url' });
+    assert.equal(res.status, 400);
+    const fields = res.body.error.details.map((d) => d.field);
+    for (const f of ['company', 'role', 'status', 'jobUrl']) assert.ok(fields.includes(f), f);
+  });
+
+  it('gives a readable message when a required field is missing entirely', async () => {
+    const res = await request(app).post('/api/applications').set(auth()).send({ company: 'X' });
+    assert.equal(res.status, 400);
+    assert.deepEqual(res.body.error.details, [{ field: 'role', message: 'Role is required' }]);
+  });
+
+  it('requires authentication', async () => {
+    const res = await request(app).post('/api/applications').send(sample());
+    assert.equal(res.status, 401);
+  });
+
+  it('ignores a "user" field in the body (cannot create for someone else)', async () => {
+    const other = await registerUser(app);
+    const res = await request(app)
+      .post('/api/applications')
+      .set(auth())
+      .send({ ...sample(), user: other.user._id });
+    assert.equal(res.status, 201);
+    assert.notEqual(res.body.user, other.user._id);
+  });
+});
+
+describe('list, filter, search, paginate', () => {
+  beforeEach(async () => {
+    const items = [
+      sample({ company: 'Google', role: 'SDE', status: 'interview' }),
+      sample({ company: 'Microsoft', role: 'Backend Engineer', status: 'applied' }),
+      sample({ company: 'Amazon', role: 'SDE II', status: 'rejected' }),
+      sample({ company: 'Zoho', role: 'React Developer', status: 'applied' }),
+    ];
+    for (const item of items) {
+      await request(app).post('/api/applications').set(auth()).send(item);
+    }
+  });
+
+  it('lists only the current user\'s applications', async () => {
+    const other = await registerUser(app);
+    await request(app)
+      .post('/api/applications')
+      .set({ Authorization: `Bearer ${other.token}` })
+      .send(sample({ company: 'Secret Co' }));
+
+    const res = await request(app).get('/api/applications').set(auth());
+    assert.equal(res.status, 200);
+    assert.equal(res.body.pagination.total, 4);
+    assert.ok(!res.body.items.some((a) => a.company === 'Secret Co'));
+  });
+
+  it('filters by status', async () => {
+    const res = await request(app).get('/api/applications?status=applied').set(auth());
+    assert.equal(res.body.items.length, 2);
+    assert.ok(res.body.items.every((a) => a.status === 'applied'));
+  });
+
+  it('searches company/role case-insensitively', async () => {
+    const res = await request(app).get('/api/applications?search=sde').set(auth());
+    assert.equal(res.body.items.length, 2);
+  });
+
+  it('treats regex characters in search literally', async () => {
+    const res = await request(app).get('/api/applications?search=.*').set(auth());
+    assert.equal(res.status, 200);
+    assert.equal(res.body.items.length, 0);
+  });
+
+  it('sorts by company and paginates', async () => {
+    const res = await request(app)
+      .get('/api/applications?sort=company&limit=2&page=2')
+      .set(auth());
+    assert.deepEqual(res.body.items.map((a) => a.company), ['Microsoft', 'Zoho']);
+    assert.deepEqual(res.body.pagination, { page: 2, limit: 2, total: 4, pages: 2 });
+  });
+
+  it('rejects invalid query params', async () => {
+    const res = await request(app).get('/api/applications?limit=1000').set(auth());
+    assert.equal(res.status, 400);
+  });
+});
+
+describe('get, update, delete', () => {
+  let id;
+  beforeEach(async () => {
+    const res = await request(app).post('/api/applications').set(auth()).send(sample());
+    id = res.body._id;
+  });
+
+  it('gets one application', async () => {
+    const res = await request(app).get(`/api/applications/${id}`).set(auth());
+    assert.equal(res.status, 200);
+    assert.equal(res.body._id, id);
+  });
+
+  it('returns 400 for a malformed id and 404 for an unknown one', async () => {
+    const bad = await request(app).get('/api/applications/123').set(auth());
+    assert.equal(bad.status, 400);
+    const missing = await request(app)
+      .get('/api/applications/507f1f77bcf86cd799439011')
+      .set(auth());
+    assert.equal(missing.status, 404);
+  });
+
+  it('updates only the fields sent (partial update)', async () => {
+    const res = await request(app)
+      .patch(`/api/applications/${id}`)
+      .set(auth())
+      .send({ status: 'interview' });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.status, 'interview');
+    assert.equal(res.body.company, 'Acme Corp'); // untouched
+
+    const inDb = await Application.findById(id);
+    assert.equal(inDb.status, 'interview');
+    assert.equal(inDb.location, 'Pune');
+  });
+
+  it('can clear a date by sending an empty string', async () => {
+    await request(app).patch(`/api/applications/${id}`).set(auth()).send({ followUpDate: '2027-01-10' });
+    const res = await request(app).patch(`/api/applications/${id}`).set(auth()).send({ followUpDate: '' });
+    assert.equal(res.status, 200);
+    assert.equal(res.body.followUpDate, null);
+  });
+
+  it('rejects an empty update', async () => {
+    const res = await request(app).patch(`/api/applications/${id}`).set(auth()).send({});
+    assert.equal(res.status, 400);
+  });
+
+  it('does not let another user read, update or delete it', async () => {
+    const other = await registerUser(app);
+    const h = { Authorization: `Bearer ${other.token}` };
+    assert.equal((await request(app).get(`/api/applications/${id}`).set(h)).status, 404);
+    assert.equal((await request(app).patch(`/api/applications/${id}`).set(h).send({ status: 'offer' })).status, 404);
+    assert.equal((await request(app).delete(`/api/applications/${id}`).set(h)).status, 404);
+    assert.equal((await Application.findById(id)).status, 'applied');
+  });
+
+  it('deletes an application', async () => {
+    const res = await request(app).delete(`/api/applications/${id}`).set(auth());
+    assert.equal(res.status, 204);
+    assert.equal(await Application.findById(id), null);
+  });
+});
+
+describe('GET /api/applications/stats', () => {
+  it('returns counts for every status (including zero) and upcoming follow-ups', async () => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    await request(app).post('/api/applications').set(auth()).send(sample({ status: 'interview', followUpDate: tomorrow }));
+    await request(app).post('/api/applications').set(auth()).send(sample({ status: 'applied' }));
+    await request(app).post('/api/applications').set(auth()).send(sample({ status: 'applied' }));
+
+    const res = await request(app).get('/api/applications/stats').set(auth());
+    assert.equal(res.status, 200);
+    assert.equal(res.body.total, 3);
+    assert.deepEqual(res.body.counts, { wishlist: 0, applied: 2, interview: 1, offer: 0, rejected: 0 });
+    assert.equal(res.body.upcomingFollowUps.length, 1);
+  });
+
+  it('includes a follow-up due today (date-only value stored as UTC midnight)', async () => {
+    const today = new Date().toISOString().slice(0, 10); // what <input type="date"> sends
+    await request(app).post('/api/applications').set(auth()).send(sample({ followUpDate: today }));
+    const res = await request(app).get('/api/applications/stats').set(auth());
+    assert.equal(res.body.upcomingFollowUps.length, 1);
+  });
+
+  it('excludes follow-ups for offers/rejections and ones more than a week away', async () => {
+    const tomorrow = new Date(Date.now() + 86400000).toISOString();
+    const nextMonth = new Date(Date.now() + 30 * 86400000).toISOString();
+    await request(app).post('/api/applications').set(auth()).send(sample({ status: 'rejected', followUpDate: tomorrow }));
+    await request(app).post('/api/applications').set(auth()).send(sample({ followUpDate: nextMonth }));
+    const res = await request(app).get('/api/applications/stats').set(auth());
+    assert.equal(res.body.upcomingFollowUps.length, 0);
+  });
+});
