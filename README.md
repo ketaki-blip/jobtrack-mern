@@ -260,5 +260,13 @@ cd server && npm test
   - **None of its findings were wrong.** My only disagreement is the severity of #2. It also correctly noticed that #1 and #2 have the same root cause.
 - **Outcome:** A useful review. The two search bugs are easy to miss because they only show up with browser history or a stray space. I didn't fix them as part of this task, which was review-only. They're listed above as known issues, and the fix Code0 suggested is to sync `searchInput` from the URL and compare trimmed values in the debounce effect.
 
+| High-severity bugs (#1–2) | Medium bugs (#3–4) |
+|---|---|
+| ![High bugs](docs/code0/task4-1-high-bugs.png) | ![Medium bugs](docs/code0/task4-2-medium-bugs.png) |
+| **Edge cases (#5–7)** | **Low issues (#8–11)** |
+| ![Edge cases](docs/code0/task4-3-edge-cases.png) | ![Low issues](docs/code0/task4-4-low-issues.png) |
+| **Simplifications (#12–16)** | |
+| ![Simplifications](docs/code0/task4-5-simplifications.png) | |
+
 ### Overall experience
 _<What worked well, where Code0's suggestions needed correcting, and how it changed your workflow.>_
