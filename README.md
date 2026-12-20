@@ -243,11 +243,22 @@ cd server && npm test
 | **The 3 gaps it chose** | **Remaining gaps and the reported bug** |
 | ![Top 3 gaps](docs/code0/task3-3-top3.png) | ![Remaining gaps and bug](docs/code0/task3-4-remaining-and-bug.png) |
 
-### 4. _<Activity title>_
-- **Task:**
-- **How Code0 helped:**
+### 4. Code review of the Applications page
+- **Task:** I asked Code0 to review `client/src/pages/ApplicationsPage.jsx` (the largest frontend file) for bugs, edge cases and simplifications, ranked by severity, without changing anything.
+- **How Code0 helped:** In about a minute it returned 16 findings: 2 high, 2 medium, 7 low and 5 nits. To support its edge cases it also checked the API client, the server's list query schema and the installed library versions. The main findings:
+  1. **High: the search box overwrites the URL.** `searchInput` is set from the URL only on first render. After a search, pressing the browser **Back** button clears `search` in the URL, but the input still holds the old text, so the debounce effect writes it back after 350 ms. Back appears not to work.
+  2. **High: a trailing space in the search breaks paging.** The URL stores the trimmed value (`"acme"`), but the input holds `"acme "`, so they never match. Each URL change re-runs the debounce effect, which resets `page`, so clicking page 2 jumps back to page 1.
+  3. **Medium:** a bad query string such as `?page=-1` or `?sort=foo` gets a `400` from the server and leaves the page showing only an error.
+  4. **Medium:** changing the status of the last row on the last page of a filtered list leaves an empty page.
+  5. **Low:** `?page=99` tells a user who has applications "You haven't added any applications yet". Also: one shared `busyId` for all rows, errors that don't clear, the CSV download link being revoked immediately, and some readability nits.
 - **What I verified independently:**
-- **Outcome:**
+  - **#1 is real.** Lines 25 and 47-51 match its description exactly: `useState(search)` only reads the URL once, and nothing syncs it after that.
+  - **#2 depends on a library detail, so I checked it.** The bug only happens if `setParams` gets a new identity every time the URL changes (that re-runs the effect). I read react-router 7.18.8's source: `setSearchParams` is a `useCallback` with `[navigate, searchParams]` as dependencies, so it does. The bug is real. I'd rate it medium rather than high, because it needs a leading or trailing space in the search.
+  - **#3 is real.** `Number('-1') || 1` gives `-1`, and the server's schema (`page: z.coerce.number().int().min(1)`) rejects it. While `data` is still `null`, line 161 shows neither a spinner nor a list, only the error.
+  - **#4 and #5 are real.** `handleDelete` steps back a page (line 91) but `handleStatusChange` doesn't (line 77). The empty-state message only checks `hasFilters`, never `pagination.total`.
+  - **#11 (`jobUrl` scheme) is fair, not urgent.** The server accepts any URL scheme, but React 19 blocks `javascript:` links, so it isn't exploitable on this page today. Restricting the server to `http`/`https` is still the proper fix.
+  - **None of its findings were wrong.** My only disagreement is the severity of #2. It also correctly noticed that #1 and #2 have the same root cause.
+- **Outcome:** A useful review. The two search bugs are easy to miss because they only show up with browser history or a stray space. I didn't fix them as part of this task, which was review-only. They're listed above as known issues, and the fix Code0 suggested is to sync `searchInput` from the URL and compare trimmed values in the debounce effect.
 
 ### Overall experience
 _<What worked well, where Code0's suggestions needed correcting, and how it changed your workflow.>_
